@@ -13,6 +13,8 @@ export function numberValue(value: unknown): number | null {
  const parsed = Number(text.replace(/[^\d.-]/g, ''));
  return Number.isFinite(parsed) ? parsed : null;
 }
+// 금액의 절댓값이 큰 순서: 큰 마이너스(환급 등)도 'TOP 5'에 보이게 한다
+const byMagnitude = (a: Transaction, b: Transaction) => Math.abs(b.amount) - Math.abs(a.amount);
 export function summarizeMonth(headers: string[], rows: string[][], budgetRows: string[][], accountNames: string[]) {
  const index = (kind: string) => headers.findIndex(h => ledgerFieldOf(h) === kind);
  const accountIndex = index('account'), amountIndex = index('amount');
@@ -25,14 +27,14 @@ export function summarizeMonth(headers: string[], rows: string[][], budgetRows: 
  const groups = new Map<string, Transaction[]>();
  for (const row of rows) {
   const amount = numberValue(row[amountIndex]);
-  if (amount === null || amount <= 0) continue;
+  if (amount === null || amount === 0) continue;   // 마이너스(환급·용돈 받음 등)도 내역에 넣고 합계에서 뺀다
   const name = row[accountIndex]?.trim() || '미분류';
   const items = groups.get(name) ?? [];
   items.push({ date: row[index('date')] || '', description: row[index('merchant')] || '내용 없음', payment: row[index('payment')] || '', note: row[index('note')]?.trim() || '', amount, account: name });
   groups.set(name, items);
  }
  const accounts: AccountSummary[] = [...groups].map(([name, transactions]) => {
-  transactions.sort ( (a,b) => b.amount - a.amount );
+  transactions.sort(byMagnitude);
   const total = transactions.reduce((sum, item) => sum + item.amount, 0);
   const budget = budgets.get(name) ?? null;
   return { name, total, budget, difference: budget === null ? null : total - budget, transactions };
@@ -45,7 +47,7 @@ export type TotalSummary = { total: number; previousTotal: number | null; differ
 // 총 지출: 모든 계정의 거래를 금액이 큰 순서로 모으고, 지난달 총 지출과의 차이를 낸다.
 // 지난달 시트가 없거나(1월은 지난해 12월 시트가 없다) 지출 기록이 하나도 없으면 비교하지 않는다(null).
 export function summarizeTotal(current: MonthSummary, previous: MonthSummary | null | undefined): TotalSummary {
- const transactions = current.accounts.flatMap(account => account.transactions).sort((a, b) => b.amount - a.amount);
+ const transactions = current.accounts.flatMap(account => account.transactions).sort(byMagnitude);
  const previousTotal = previous && previous.accounts.length ? previous.total : null;
  return { total: current.total, previousTotal, difference: previousTotal === null ? null : current.total - previousTotal, transactions };
 }

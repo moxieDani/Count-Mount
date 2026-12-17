@@ -11,14 +11,35 @@ describe('월별 지출 분석', () => {
   expect(result.accounts[0].transactions.map(t => t.amount)).toEqual([25000, 12000]);
   expect(result.accounts[1].difference).toBe(-5000);
  });
- it('수입인 음수 금액은 지출 합계, 계정 및 상세 내역에서 제외한다', () => {
+ it('마이너스 금액도 내역에 보이고, 같은 계정 합계에서 빠진다 (환급·용돈 받음 등)', () => {
   const result = summarizeMonth(['계정', '금액', '지출 내용'], [
-   ['식비', '30,000', '점심'], ['식비', '-10,000', '환급'], ['수입', '-500,000', '급여']
+   ['식비', '30,000', '점심'], ['식비', '-10,000', '환급'], ['식비', '5,000', '커피']
   ], [['식비', '20,000']], ['식비']);
-  expect(result.total).toBe(30000);
+  expect(result.total).toBe(25000);
   expect(result.accounts).toHaveLength(1);
-  expect(result.accounts[0]).toMatchObject({ name: '식비', total: 30000, difference: 10000 });
-  expect(result.accounts[0].transactions.map(item => item.description)).toEqual(['점심']);
+  expect(result.accounts[0]).toMatchObject({ name: '식비', total: 25000, difference: 5000 });
+  expect(result.accounts[0].transactions.map(item => [item.description, item.amount])).toEqual([
+   ['점심', 30000], ['환급', -10000], ['커피', 5000]
+  ]);
+ });
+ it('마이너스뿐인 계정도 계정 목록에 나오고 월 합계에서 빠진다', () => {
+  const result = summarizeMonth(['계정', '금액', '지출 내용'], [
+   ['식비', '30,000', '점심'], ['기타', '-70,000', '지급']
+  ], [], ['식비', '기타']);
+  expect(result.total).toBe(-40000);
+  expect(result.accounts.map(a => [a.name, a.total])).toEqual([['식비', 30000], ['기타', -70000]]);
+  expect(result.accounts[1].transactions[0]).toMatchObject({ description: '지급', amount: -70000, account: '기타' });
+ });
+ it('금액이 0 이거나 숫자가 아닌 줄은 여전히 건너뛴다', () => {
+  const result = summarizeMonth(['계정', '금액'], [['식비', '0'], ['식비', ''], ['식비', '메모'], ['식비', '1,000']], [], []);
+  expect(result.accounts[0].transactions.map(item => item.amount)).toEqual([1000]);
+ });
+ it('내역은 금액의 절댓값이 큰 순서라서 큰 마이너스도 위쪽에 보인다', () => {
+  const result = summarizeMonth(['계정', '금액', '지출 내용'], [
+   ['외식', '8,000', 'a'], ['외식', '-60,000', 'b'], ['외식', '95,000', 'c'], ['외식', '3,000', 'd']
+  ], [], ['외식']);
+  expect(result.accounts[0].transactions.map(item => item.amount)).toEqual([95000, -60000, 8000, 3000]);
+  expect(result.accounts[0].total).toBe(46000);
  });
  it('비고가 있는 내역은 내용을 보존하고 없는 내역은 비워 둔다', () => {
   const result = summarizeMonth(['계정', '금액', '비고'], [['식비', '100', '친구와 점심'], ['식비', '50']], [], []);
@@ -58,6 +79,14 @@ describe('총 지출 (전체 내역과 지난달 대비)', () => {
   ['3일', '택시', '카드', '교통', '5,000'], ['4일', '책', '현금', '문화', '30,000']
  ]);
 
+ it('마이너스 거래도 전체 내역에 절댓값 순서로 섞이고 합계는 차감된다', () => {
+  const withRefund = month([['1일', '점심', '카드', '식비', '12,000'], ['2일', '용돈', '현금', '식비', '-20,000'], ['3일', '택시', '카드', '교통', '5,000']]);
+  const total = summarizeTotal(withRefund, null);
+  expect(total.total).toBe(-3000);
+  expect(total.transactions.map(t => [t.description, t.account, t.amount])).toEqual([
+   ['용돈', '식비', -20000], ['점심', '식비', 12000], ['택시', '교통', 5000]
+  ]);
+ });
  it('거래에 계정 이름이 붙는다', () => {
   expect(current.accounts.find(a => a.name === '교통')!.transactions[0]).toMatchObject({ description: '택시', account: '교통' });
  });
